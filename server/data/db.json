@@ -1,0 +1,34 @@
+{
+  "users": [
+    {
+      "id": 1,
+      "name": "Admin",
+      "email": "admin@sonyrental.com",
+      "password": "admin123",
+      "isAdmin": true
+    }
+  ],
+  "games": [
+    {
+      "id": 1,
+      "name": "Call of Duty"
+    },
+    {
+      "id": 2,
+      "name": "FIFA 2026"
+    },
+    {
+      "id": 3,
+      "name": "Witcher 3"
+    },
+    {
+      "id": 4,
+      "name": "World of Warcraft"
+    },
+    {
+      "id": 5,
+      "name": "PES 2022"
+    }
+  ],
+  "reservations": []
+}

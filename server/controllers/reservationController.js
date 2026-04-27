@@ -1,4 +1,5 @@
-const { readDb, writeDb, getNextId } = require('../services/dbService');
+const Reservation = require('../models/Reservation');
+const User = require('../models/User');
 
 function normalizeDate(dateValue) {
   const date = new Date(dateValue);
@@ -10,54 +11,94 @@ function rangesOverlap(start1, end1, start2, end2) {
   return start1 <= end2 && start2 <= end1;
 }
 
-function getAllReservations(req, res) {
+async function getAllReservations(req, res) {
   try {
-    const db = readDb();
-    return res.status(200).json(db.reservations);
+    const reservations = await Reservation.find()
+      .populate('userId', 'name email isAdmin')
+      .sort({ createdAt: -1 });
+
+    const formatted = reservations.map((reservation) => ({
+      id: reservation._id,
+      startDate: reservation.startDate,
+      endDate: reservation.endDate,
+      status: reservation.status,
+      userId: reservation.userId?._id,
+      user: reservation.userId
+        ? {
+            id: reservation.userId._id,
+            name: reservation.userId.name,
+            email: reservation.userId.email,
+            isAdmin: reservation.userId.isAdmin,
+          }
+        : null,
+    }));
+
+    return res.status(200).json(formatted);
   } catch (error) {
     return res.status(500).json({
-      message: 'Грешка при читању резервација.',
-      error: error.message
+      message: 'Greška pri čitanju rezervacija.',
+      error: error.message,
     });
   }
 }
 
-function getReservationsByUserId(req, res) {
+async function getReservationsByUserId(req, res) {
   try {
-    const userId = Number(req.params.userId);
-    const db = readDb();
+    const userId = req.params.userId;
 
-    const userReservations = db.reservations.filter(
-      reservation => reservation.userId === userId
-    );
+    const reservations = await Reservation.find({ userId })
+      .populate('userId', 'name email isAdmin')
+      .sort({ createdAt: -1 });
 
-    return res.status(200).json(userReservations);
+    const formatted = reservations.map((reservation) => ({
+      id: reservation._id,
+      startDate: reservation.startDate,
+      endDate: reservation.endDate,
+      status: reservation.status,
+      userId: reservation.userId?._id,
+      user: reservation.userId
+        ? {
+            id: reservation.userId._id,
+            name: reservation.userId.name,
+            email: reservation.userId.email,
+            isAdmin: reservation.userId.isAdmin,
+          }
+        : null,
+    }));
+
+    return res.status(200).json(formatted);
   } catch (error) {
     return res.status(500).json({
-      message: 'Грешка при читању корисничких резервација.',
-      error: error.message
+      message: 'Greška pri čitanju korisničkih rezervacija.',
+      error: error.message,
     });
   }
 }
 
-function createReservation(req, res) {
+async function createReservation(req, res) {
   try {
     const { startDate, endDate, userId } = req.body;
 
     if (!startDate || !endDate || !userId) {
       return res.status(400).json({
-        message: 'startDate, endDate и userId су обавезни.'
+        message: 'startDate, endDate i userId su obavezni.',
       });
     }
 
-    const db = readDb();
+    const existingUser = await User.findById(userId);
+
+    if (!existingUser) {
+      return res.status(404).json({
+        message: 'Korisnik nije pronađen.',
+      });
+    }
 
     const start = normalizeDate(startDate);
     const end = normalizeDate(endDate);
 
     if (end < start) {
       return res.status(400).json({
-        message: 'Крајњи датум не може бити пре почетног.'
+        message: 'Krajnji datum ne može biti pre početnog.',
       });
     }
 
@@ -66,15 +107,15 @@ function createReservation(req, res) {
 
     if (start < today) {
       return res.status(400).json({
-        message: 'Није могуће резервисати прошле датуме.'
+        message: 'Nije moguće rezervisati prošle datume.',
       });
     }
 
-    const conflictingReservation = db.reservations.find(reservation => {
-      if (reservation.status === 'rejected') {
-        return false;
-      }
+    const existingReservations = await Reservation.find({
+      status: { $ne: 'rejected' },
+    });
 
+    const conflictingReservation = existingReservations.find((reservation) => {
       const existingStart = normalizeDate(reservation.startDate);
       const existingEnd = normalizeDate(reservation.endDate);
 
@@ -83,85 +124,130 @@ function createReservation(req, res) {
 
     if (conflictingReservation) {
       return res.status(409).json({
-        message: 'Изабрани период садржи већ резервисане датуме.'
+        message: 'Izabrani period sadrži već rezervisane datume.',
       });
     }
 
-    const newReservation = {
-      id: getNextId(db.reservations),
+    const newReservation = await Reservation.create({
       startDate,
       endDate,
-      userId: Number(userId),
-      status: 'pending'
-    };
+      userId,
+      status: 'pending',
+    });
 
-    db.reservations.push(newReservation);
-    writeDb(db);
+    const populatedReservation = await Reservation.findById(newReservation._id)
+      .populate('userId', 'name email isAdmin');
 
     return res.status(201).json({
-      message: 'Резервација је успешно креирана.',
-      reservation: newReservation
+      message: 'Rezervacija je uspešno kreirana.',
+      reservation: {
+        id: populatedReservation._id,
+        startDate: populatedReservation.startDate,
+        endDate: populatedReservation.endDate,
+        status: populatedReservation.status,
+        userId: populatedReservation.userId?._id,
+        user: populatedReservation.userId
+          ? {
+              id: populatedReservation.userId._id,
+              name: populatedReservation.userId.name,
+              email: populatedReservation.userId.email,
+              isAdmin: populatedReservation.userId.isAdmin,
+            }
+          : null,
+      },
     });
   } catch (error) {
     return res.status(500).json({
-      message: 'Грешка при креирању резервације.',
-      error: error.message
+      message: 'Greška pri kreiranju rezervacije.',
+      error: error.message,
     });
   }
 }
 
-function approveReservation(req, res) {
+async function approveReservation(req, res) {
   try {
-    const reservationId = Number(req.params.id);
-    const db = readDb();
+    const reservationId = req.params.id;
 
-    const reservation = db.reservations.find(r => r.id === reservationId);
+    const reservation = await Reservation.findById(reservationId);
 
     if (!reservation) {
       return res.status(404).json({
-        message: 'Резервација није пронађена.'
+        message: 'Rezervacija nije pronađena.',
       });
     }
 
     reservation.status = 'approved';
-    writeDb(db);
+    await reservation.save();
+
+    const populatedReservation = await Reservation.findById(reservation._id)
+      .populate('userId', 'name email isAdmin');
 
     return res.status(200).json({
-      message: 'Резервација је одобрена.',
-      reservation
+      message: 'Rezervacija je odobrena.',
+      reservation: {
+        id: populatedReservation._id,
+        startDate: populatedReservation.startDate,
+        endDate: populatedReservation.endDate,
+        status: populatedReservation.status,
+        userId: populatedReservation.userId?._id,
+        user: populatedReservation.userId
+          ? {
+              id: populatedReservation.userId._id,
+              name: populatedReservation.userId.name,
+              email: populatedReservation.userId.email,
+              isAdmin: populatedReservation.userId.isAdmin,
+            }
+          : null,
+      },
     });
   } catch (error) {
     return res.status(500).json({
-      message: 'Грешка при одобравању резервације.',
-      error: error.message
+      message: 'Greška pri odobravanju rezervacije.',
+      error: error.message,
     });
   }
 }
 
-function rejectReservation(req, res) {
+async function rejectReservation(req, res) {
   try {
-    const reservationId = Number(req.params.id);
-    const db = readDb();
+    const reservationId = req.params.id;
 
-    const reservation = db.reservations.find(r => r.id === reservationId);
+    const reservation = await Reservation.findById(reservationId);
 
     if (!reservation) {
       return res.status(404).json({
-        message: 'Резервација није пронађена.'
+        message: 'Rezervacija nije pronađena.',
       });
     }
 
     reservation.status = 'rejected';
-    writeDb(db);
+    await reservation.save();
+
+    const populatedReservation = await Reservation.findById(reservation._id)
+      .populate('userId', 'name email isAdmin');
 
     return res.status(200).json({
-      message: 'Резервација је одбијена.',
-      reservation
+      message: 'Rezervacija je odbijena.',
+      reservation: {
+        id: populatedReservation._id,
+        startDate: populatedReservation.startDate,
+        endDate: populatedReservation.endDate,
+        status: populatedReservation.status,
+        userId: populatedReservation.userId?._id,
+        user: populatedReservation.userId
+          ? {
+              id: populatedReservation.userId._id,
+              name: populatedReservation.userId.name,
+              email: populatedReservation.userId.email,
+              isAdmin: populatedReservation.userId.isAdmin,
+            }
+          : null,
+      },
     });
   } catch (error) {
     return res.status(500).json({
-      message: 'Грешка при одбијању резервације.',
-      error: error.message
+      message: 'Greška pri odbijanju rezervacije.',
+      error: error.message,
     });
   }
 }
@@ -171,5 +257,5 @@ module.exports = {
   getReservationsByUserId,
   createReservation,
   approveReservation,
-  rejectReservation
+  rejectReservation,
 };

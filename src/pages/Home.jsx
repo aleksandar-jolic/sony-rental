@@ -1,33 +1,36 @@
-import BackgroundLayout from '../layout/BackgroundLayout';
-import { useNavigate } from 'react-router-dom'; 
 import { useEffect, useState } from 'react';
+import { useSelector } from 'react-redux';
+import { Navigate, useNavigate } from 'react-router-dom';
+import BackgroundLayout from '../layout/BackgroundLayout';
 import { getAllGames } from '../api/gameApi';
 
-
 function Home() {
-  const navigation = useNavigate(); 
+  const navigation = useNavigate();
+  const { currentUser, isAuthenticated } = useSelector((state) => state.auth);
+
   const [games, setGames] = useState([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
 
-
- 
+  if (isAuthenticated && currentUser?.isAdmin) {
+    return <Navigate to="/reservations" replace />;
+  }
 
   function handleNavigation() {
     navigation('/rent');
   }
 
- useEffect(() => {
-    const fetchGames = async () => {
+  useEffect(() => {
+    async function fetchGames() {
       try {
-        const gamesData = await getAllGames();
-        setGames(gamesData);
+        const data = await getAllGames();
+        setGames(data);
       } catch (error) {
-        setErrorMessage('Greška prilikom učitavanja igara.');
+        setErrorMessage('Došlo je do greške pri učitavanju igrica.');
       } finally {
         setLoading(false);
       }
-    };
+    }
 
     fetchGames();
   }, []);
@@ -45,7 +48,7 @@ function Home() {
           style={{
             fontSize: '1.1rem',
             fontWeight: '600',
-            minWidth: '170px'
+            minWidth: '170px',
           }}
         >
           Zakažite
@@ -55,7 +58,6 @@ function Home() {
           <h3>Igrice koje dobijate uz sony playstation:</h3>
 
           {loading && <p>Učitavanje igrica...</p>}
-
           {errorMessage && <p className="text-danger">{errorMessage}</p>}
 
           {!loading && !errorMessage && (

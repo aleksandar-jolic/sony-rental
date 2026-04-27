@@ -1,17 +1,18 @@
-// Glavni fajl za pokretanje servera
-
-
 const express = require('express');
 const cors = require('cors');
+const dotenv = require('dotenv');
 
-const { ensureDbExists } = require('./services/dbService');
+const connectDb = require('./config/db');
+const authRoutes = require('./routes/authRoutes');
 const gameRoutes = require('./routes/gameRoutes');
 const reservationRoutes = require('./routes/reservationRoutes');
 
-const app = express();
-const PORT = 5050;
+dotenv.config();
 
-ensureDbExists();
+const app = express();
+const PORT = process.env.PORT || 5050;
+
+connectDb();
 
 app.use(cors());
 app.use(express.json());
@@ -20,6 +21,7 @@ app.get('/', (req, res) => {
   res.send('Sony Rental backend radi.');
 });
 
+app.use('/api/auth', authRoutes);
 app.use('/api/games', gameRoutes);
 app.use('/api/reservations', reservationRoutes);
 

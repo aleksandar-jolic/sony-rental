@@ -1,8 +1,8 @@
 import { configureStore } from "@reduxjs/toolkit";
-import { gameReducer } from "./slice/GameSlice";
+import { authReducer } from "./slice/authSlice";
 
 export const store = configureStore({
     reducer: {
-        game: gameReducer,
+        auth: authReducer
     },
 });

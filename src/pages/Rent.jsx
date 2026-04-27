@@ -1,28 +1,26 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSelector } from 'react-redux';
 import BackgroundLayout from '../layout/BackgroundLayout';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
 import './css/Rent.css';
+import {
+  createReservation,
+  getAllReservations,
+} from '../api/reservationApi';
 
 function Rent() {
+  const { currentUser } = useSelector((state) => state.auth);
+
   const [startDate, setStartDate] = useState(null);
   const [endDate, setEndDate] = useState(null);
+  const [reservations, setReservations] = useState([]);
+  const [loadingBookedDates, setLoadingBookedDates] = useState(true);
 
   const [modalOpen, setModalOpen] = useState(false);
-  const [modalType, setModalType] = useState('success'); // success | error
+  const [modalType, setModalType] = useState('success');
   const [modalTitle, setModalTitle] = useState('');
   const [modalMessages, setModalMessages] = useState([]);
-
-  const bookedDates = useMemo(
-    () => [
-      new Date(2026, 3, 9),
-      new Date(2026, 3, 10),
-      new Date(2026, 3, 11),
-      new Date(2026, 3, 18),
-      new Date(2026, 3, 19),
-    ],
-    []
-  );
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -32,6 +30,28 @@ function Rent() {
     normalized.setHours(0, 0, 0, 0);
     return normalized;
   }
+
+  const bookedDates = useMemo(() => {
+    const result = [];
+
+    reservations.forEach((reservation) => {
+      if (reservation.status === 'rejected') {
+        return;
+      }
+
+      const start = normalizeDate(reservation.startDate);
+      const end = normalizeDate(reservation.endDate);
+
+      let current = new Date(start);
+
+      while (current <= end) {
+        result.push(new Date(current));
+        current.setDate(current.getDate() + 1);
+      }
+    });
+
+    return result;
+  }, [reservations]);
 
   function isDateBooked(date) {
     const normalizedInput = normalizeDate(date);
@@ -71,28 +91,64 @@ function Rent() {
     setModalOpen(false);
   }
 
-  function handleSubmit() {
+  async function loadReservations() {
+    try {
+      const data = await getAllReservations();
+      setReservations(data);
+    } catch (error) {
+      openModal('error', 'Greška pri učitavanju', [
+        error.response?.data?.message ||
+          'Nije moguće učitati rezervisane datume.',
+      ]);
+    } finally {
+      setLoadingBookedDates(false);
+    }
+  }
+
+  useEffect(() => {
+    loadReservations();
+  }, []);
+
+  async function handleSubmit() {
     if (!startDate || !endDate) {
-      openModal('error', 'Резервација није послата', [
-        'Нисте изабрали почетни и крајњи датум.',
-        'Морате изабрати период за који желите да изнајмите Sony PlayStation.',
+      openModal('error', 'Rezervacija nije poslata', [
+        'Niste izabrali početni i krajnji datum.',
+        'Morate izabrati period za koji želite da iznaajmite Sony PlayStation.',
       ]);
       return;
     }
 
     if (doesRangeContainBookedDates(startDate, endDate)) {
-      openModal('error', 'Резервација није могућа', [
-        'Изабрани период садржи дане који су већ резервисани.',
-        'Изаберите други период који не садржи заузете датуме.',
+      openModal('error', 'Rezervacija nije moguća', [
+        'Izabrani period sadrži dane koji su već rezervisani.',
+        'Izaberite drugi period koji ne sadrži zauzete datume.',
       ]);
       return;
     }
 
-    openModal('success', 'Ваша резервација је забележена', [
-      'Чека се одобрење администратора.',
-      'Када администратор одобри резервацију, то ће значити да је ваша резервација прошла.',
-      'Статус резервације можете пратити на страници - Моје резервације.',
-    ]);
+    try {
+      await createReservation(
+        startDate.toISOString(),
+        endDate.toISOString(),
+        currentUser.id
+      );
+
+      await loadReservations();
+
+      setStartDate(null);
+      setEndDate(null);
+
+      openModal('success', 'Vaša rezervacija je zabeležena', [
+        'Čeka se odobrenje administratora.',
+        'Kada adinistrator odobri vašu rezervaciju, bićete obavešteni.',
+        'Status rezervacije možete pratiti na stranici - Moje rezervacije.',
+      ]);
+    } catch (error) {
+      openModal('error', 'Rezervacija nije poslata', [
+        error.response?.data?.message ||
+          'Došlo je do greške prilikom slanja rezervacije.',
+      ]);
+    }
   }
 
   return (
@@ -100,10 +156,9 @@ function Rent() {
       <div className="container py-5">
         <div className="rent-page">
           <div className="rent-page-header">
-            <h1 className="rent-page-title">Резервишите Sony PlayStation</h1>
+            <h1 className="rent-page-title">Rezervišite Sony PlayStation</h1>
             <p className="rent-page-subtitle">
-              Изаберите период за изнајмљивање. Прошли датуми су онемогућени,
-              а већ резервисани дани су означени црвеном бојом.
+              Izaberite željeni period i pošaljite zahtev za rezervaciju. Naš admin će pregledati vaš zahtev i obavestiti vas o statusu rezervacije.
             </p>
           </div>
 
@@ -111,68 +166,71 @@ function Rent() {
             <div className="col-lg-8">
               <div className="calendar-focus-card">
                 <div className="calendar-card-header">
-                  <h4 className="mb-1">Изаберите период</h4>
-                  <p className="mb-0">Календар је главни део резервације</p>
+                  <h4 className="mb-1">Izaberite period</h4> 
                 </div>
 
-                <div className="calendar-wrapper">
-                  <DatePicker
-                    selected={startDate}
-                    onChange={(dates) => {
-                      const [start, end] = dates;
-                      setStartDate(start);
-                      setEndDate(end);
-                    }}
-                    startDate={startDate}
-                    endDate={endDate}
-                    selectsRange
-                    inline
-                    minDate={today}
-                    excludeDates={bookedDates}
-                    dayClassName={(date) => {
-                      return isDateBooked(date) ? 'booked-day' : '';
-                    }}
-                  />
-                </div>
+                {loadingBookedDates ? (
+                  <p className="mt-4 mb-0">Učitavanje kalendara...</p>
+                ) : (
+                  <div className="calendar-wrapper">
+                    <DatePicker
+                      selected={startDate}
+                      onChange={(dates) => {
+                        const [start, end] = dates;
+                        setStartDate(start);
+                        setEndDate(end);
+                      }}
+                      startDate={startDate}
+                      endDate={endDate}
+                      selectsRange
+                      inline
+                      minDate={today}
+                      excludeDates={bookedDates}
+                      dayClassName={(date) => {
+                        return isDateBooked(date) ? 'booked-day' : '';
+                      }}
+                    />
+                  </div>
+                )}
               </div>
             </div>
 
             <div className="col-lg-4">
               <div className="reservation-summary-card">
-                <h4 className="summary-title">Детаљи резервације</h4>
+                <h4 className="summary-title">Detalji rezervacije</h4>
 
                 <div className="summary-item">
-                  <span>Почетни датум</span>
+                  <span>Početni datum</span>
                   <strong>
                     {startDate
                       ? startDate.toLocaleDateString('sr-RS')
-                      : 'Није изабран'}
+                      : 'Nije izabran'}
                   </strong>
                 </div>
 
                 <div className="summary-item">
-                  <span>Крајњи датум</span>
+                  <span>Krajnji datum</span>
                   <strong>
                     {endDate
                       ? endDate.toLocaleDateString('sr-RS')
-                      : 'Није изабран'}
+                      : 'Nije izabran'}
                   </strong>
                 </div>
 
                 <div className="legend-box">
                   <div className="legend-item">
                     <span className="legend-dot legend-red"></span>
-                    <span>Већ резервисан дан</span>
+                    <span>Već rezervisan dan</span>
                   </div>
 
                   <div className="legend-item">
                     <span className="legend-dot legend-blue"></span>
-                    <span>Ваш изабрани период</span>
+                    <span>Vaš izabrani period</span>
                   </div>
                 </div>
 
                 <button className="reserve-btn-modern" onClick={handleSubmit}>
-                  Пошаљи резервацију
+                  Pošalji rezervaciju
                 </button>
               </div>
             </div>
@@ -213,7 +271,7 @@ function Rent() {
               </div>
 
               <button className="custom-modal-button" onClick={closeModal}>
-                У реду
+                U redu
               </button>
             </div>
           </div>
